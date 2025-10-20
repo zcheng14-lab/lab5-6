@@ -1,0 +1,416 @@
+#include <stdio.h>    
+#include <stdlib.h>   
+#include <math.h>    
+#include <time.h>    
+#include <string.h>  
+#include <float.h>   
+#include "ex5q1.h.h" 
+
+// 定义一个结构体来表示城市
+typedef struct {
+    float x; // 城市的X坐标
+    float y; // 城市的Y坐标
+} City;
+
+// 计算两个城市之间的欧几里得距离（直线距离）
+float distance(City a, City b) {
+    float dx = a.x - b.x; // X坐标差
+    float dy = a.y - b.y; // Y坐标差
+    // 使用勾股定理计算距离: sqrt(dx^2 + dy^2)
+    return sqrt(dx * dx + dy * dy);
+}
+
+// 计算给定旅行路径（tour）的总距离
+// tour 是一个城市ID数组，n 是城市数量，cities 是城市坐标数组
+// tour 数组大小为 n+1，因为最后一个城市要回到起点（即 tour[n] = tour[0]）
+float tour_distance(int *tour, int n, City *cities) {
+    float total = 0.0;
+    // 遍历 n 段旅程
+    for (int i = 0; i < n; i++) {
+        // 累加当前城市到下一个城市的距离
+        // tour[i] 和 tour[i+1] 是城市在 cities 数组中的索引（ID）
+        total += distance(cities[tour[i]], cities[tour[i + 1]]);
+    }
+    return total;
+}
+
+// 打印旅行路径
+void print_tour(int *tour, int n) {
+    // 路径包含 n+1 个城市（起点 -> ... -> 终点=起点）
+    for (int i = 0; i <= n; i++) {
+        printf("%d", tour[i]); // 打印城市ID
+        if (i < n) {
+            printf(", "); // 城市之间用逗号和空格分隔
+        }
+    }
+    printf("\n"); // 打印完路径后换行
+}
+
+// 复制一个整数数组
+// dest: 目标数组，src: 源数组，size: 复制的元素个数
+void copy_array(int *dest, int *src, int size) {
+    for (int i = 0; i < size; i++) {
+        dest[i] = src[i];
+    }
+}
+
+// 检查某个城市ID是否已在路径（path）中
+// path: 当前已访问城市的ID数组，path_len: 路径长度，city_id: 要检查的城市ID
+int is_visited(const int *path, int path_len, int city_id) {
+    for (int i = 0; i < path_len; i++) {
+        if (path[i] == city_id) {
+            return 1; // 1 表示已访问
+        }
+    }
+    return 0; // 0 表示未访问
+}
+
+
+// ============== 贪心算法 (Greedy Algorithm) ==============
+// 从起点出发，每一步总是选择当前未访问的城市中距离最近的一个
+void greedy(int n, City *cities) {
+    clock_t start = clock(); // 记录开始时间
+    
+    // visited 数组用于标记城市是否已被访问，大小为 n
+    // calloc 会将所有元素初始化为 0
+    int *visited = (int *)calloc(n, sizeof(int));
+    // tour 数组用于存储旅行路径，大小为 n+1 (n个城市 + 回到起点)
+    int *tour = (int *)malloc((n + 1) * sizeof(int));
+    
+    tour[0] = 0;     // 路径起点总是城市 0
+    visited[0] = 1;  // 城市 0 标记为已访问
+    
+    // 循环 n-1 次，确定路径中剩下的 n-1 个城市
+    for (int step = 1; step < n; step++) {
+        int current = tour[step - 1]; // 当前所在的城市
+        int nearest = -1;             // 距离最近的城市ID
+        float min_dist = INFINITY;    // 最小距离，初始设为无穷大
+        
+        // 遍历所有城市，寻找下一个最近的城市
+        for (int city = 0; city < n; city++) {
+            // 检查城市是否未被访问
+            if (visited[city] == 0) {
+                float dist = distance(cities[current], cities[city]);
+                // 找到更近的城市，或者距离相等但ID更小的城市（用于打破平局）
+                if (dist < min_dist || (dist == min_dist && city < nearest)) {
+                    min_dist = dist;
+                    nearest = city;
+                }
+            }
+        }
+        
+        tour[step] = nearest;      // 将最近的城市加入路径
+        visited[nearest] = 1;      // 标记该城市已访问
+    }
+    
+    tour[n] = 0; // 路径的终点是回到起点 0
+    
+    float total = tour_distance(tour, n, cities); // 计算总距离
+    
+    clock_t end = clock(); // 记录结束时间
+    double time_taken = (double)(end - start) / CLOCKS_PER_SEC; // 计算运行时间
+    
+    printf("Greedy\n");
+    print_tour(tour, n);
+    printf("%.2f\n", total);
+    printf("%.8fs\n", time_taken);
+    
+    free(visited); // 释放内存
+    free(tour);
+}
+
+// ============== 暴力搜索 (Brute Force Algorithm) 全局变量 ==============
+// 这些全局变量用于在递归的 bf_search 函数中存储状态和结果
+int *bf_best;    // 存储目前找到的最短路径
+float bf_dist;   // 存储最短路径的总距离
+int bf_n;        // 城市数量
+City *bf_cities; // 城市坐标数组
+
+// 暴力搜索的递归函数：尝试所有可能的路径排列
+// tour: 当前正在构建的路径，visited: 城市访问标记，pos: 当前正在确定的路径位置（索引）
+void bf_search(int *tour, int *visited, int pos) {
+    // 递归基准情况：路径已满，pos 等于城市数量 bf_n
+    if (pos == bf_n) {
+        tour[bf_n] = 0; // 完成路径，回到起点
+        float dist = tour_distance(tour, bf_n, bf_cities); // 计算当前路径总距离
+        
+        int tour_size = bf_n + 1; 
+
+        // 检查是否是第一次找到路径（bf_best[0] == -1 是一个标记）
+        if (bf_best[0] == -1) {
+            copy_array(bf_best, tour, tour_size); // 第一次，直接作为最佳路径
+            bf_dist = dist;
+        } else {
+            // pathcmp 函数（可能在头文件中定义）用于比较两条路径
+            // 不仅比较距离，可能在距离相等时比较字典序
+            float cmp = pathcmp(tour, bf_best, dist, bf_dist, tour_size);
+            if (cmp < 0) { // 如果当前路径更优（pathcmp < 0 表示 tour 优于 bf_best）
+                copy_array(bf_best, tour, tour_size); // 更新最佳路径
+                bf_dist = dist;
+            }
+        }
+        return; // 返回上一层递归
+    }
+    
+    // 递归步骤：尝试将所有未访问城市作为路径的下一个城市
+    // 注意：起点城市 0 在 tour[0] 已经确定，所以从城市 1 开始尝试
+    for (int city = 1; city < bf_n; city++) {
+        if (visited[city] == 0) { // 如果城市未被访问
+            tour[pos] = city;     // 将其加入路径
+            visited[city] = 1;    // 标记为已访问
+            
+            bf_search(tour, visited, pos + 1); // 递归：确定路径的下一个位置
+            
+            // 回溯：撤销选择，以便尝试其他分支
+            visited[city] = 0;    // 标记城市为未访问（恢复现场）
+        }
+    }
+}
+
+// 暴力搜索主函数
+void brute_force(int n, City *cities) {
+    clock_t start = clock(); // 记录开始时间
+    
+    // 设置全局变量
+    bf_n = n;
+    bf_cities = cities;
+    
+    bf_best = (int *)malloc((n + 1) * sizeof(int)); // 分配最佳路径内存
+    bf_best[0] = -1; // 初始化标记，表示还没有找到任何路径
+    bf_dist = INFINITY;
+    
+    int *tour = (int *)malloc((n + 1) * sizeof(int));     // 当前路径
+    int *visited = (int *)calloc(n, sizeof(int));         // 访问标记
+    
+    tour[0] = 0;     // 路径从城市 0 开始
+    visited[0] = 1;  // 城市 0 已访问
+    
+    bf_search(tour, visited, 1); // 从路径的第二个位置（索引 1）开始搜索
+    
+    clock_t end = clock(); // 记录结束时间
+    double time_taken = (double)(end - start) / CLOCKS_PER_SEC;
+    
+    printf("BF\n");
+    print_tour(bf_best, n);
+    printf("%.2f\n", bf_dist);
+    printf("%.8fs\n", time_taken);
+    
+    free(tour);
+    free(visited);
+    free(bf_best);
+}
+
+// ============== 集束搜索 (Beam Search) ==============
+// Beam Search 是一种启发式搜索，它在每一步只保留 k 个最有希望的路径进行扩展。
+// n: 城市数量, k: 集束宽度（每一步保留的路径数）, cities: 城市坐标数组
+void beam_search_k(int n, int k, City *cities) {
+    clock_t start = clock();
+    
+    int path_size = 1;
+    // path_buffers 是一个二维数组，用于存储路径。
+    // [2][k] 表示使用两个 k 大小的缓冲区进行交替存储（当前工作集和下一轮最佳集）
+    int *path_buffers[2][k];
+    // 为每个路径分配内存 (n+1 个城市)
+    for (int i = 0; i < 2; i++)
+    {
+        for (int j = 0; j < k; j++)
+        {
+            path_buffers[i][j] = (int*)malloc(sizeof(int) * (n + 1)); 
+            path_buffers[i][j][0] = -1; // 用 -1 标记路径未初始化或无效
+        }
+    }
+    
+    // path_dists 存储对应路径的当前距离
+    float path_dists[2][k];
+    
+    // work_idx: 当前工作的缓冲区索引 (0 或 1)
+    // best_idx: 下一轮最佳路径的存储缓冲区索引 (1 或 0)
+    int work_idx = 0;
+    int best_idx = 1;
+
+    // 初始化：从城市 0 开始的路径
+    path_buffers[work_idx][0][0] = 0; // 路径 [0]
+    path_dists[work_idx][0] = 0.0;    // 距离 0
+    int num_work = 1;                 // 当前工作集中只有 1 条路径
+    
+    // 从第 1 步开始，直到确定 n-1 个城市 (共 n 个城市)
+    for (int step = 1; step < n; step++) {
+        path_size = step + 1; // 当前路径长度
+        
+        // 重置下一轮最佳路径缓冲区
+        for (int j = 0; j < k; j++) {
+            path_buffers[best_idx][j][0] = -1;
+            path_dists[best_idx][j] = INFINITY;
+        }
+
+        int num_best = 0; // 下一轮最佳路径的数量
+        
+        // 遍历当前工作集中的所有路径 (最多 k 条)
+        for (int w = 0; w < num_work; w++) { 
+            if (path_buffers[work_idx][w][0] == -1) continue; // 跳过无效路径
+            
+            int *current_path = path_buffers[work_idx][w];
+            float current_dist = path_dists[work_idx][w];
+            int last_city = current_path[path_size - 2]; // 路径中的最后一个城市
+            
+            // 尝试从最后一个城市走到所有可能的下一个城市
+            for (int next_city = 1; next_city < n; next_city++) { 
+                
+                // 检查城市是否已经在当前路径中（起点 0 是已访问的，但我们只在路径中间扩展）
+                if (is_visited(current_path, path_size - 1, next_city)) continue;
+                
+                // 计算扩展后的新距离
+                float new_dist = current_dist + distance(cities[last_city], cities[next_city]);
+                
+                // 创建并复制新的路径
+                int *new_path = (int *)malloc(path_size * sizeof(int));
+                copy_array(new_path, current_path, path_size - 1);
+                new_path[path_size - 1] = next_city;
+                
+                // 集束搜索的核心逻辑：只保留 k 个最佳路径
+                if (num_best < k) {
+                    // 如果最佳路径数量还不到 k 个，直接添加
+                    copy_array(path_buffers[best_idx][num_best], new_path, path_size);
+                    path_dists[best_idx][num_best] = new_dist;
+                    num_best++;
+                } else {
+                    // 否则，找到当前 k 个最佳路径中最差的一个
+                    int worst_idx = 0;
+                    
+                    for (int i = 1; i < k; i++) {
+                        // pathcmp > 0 表示 path_buffers[best_idx][i] 比 worst_idx 处的路径差
+                        if (pathcmp(path_buffers[best_idx][i], path_buffers[best_idx][worst_idx], 
+                                    path_dists[best_idx][i], path_dists[best_idx][worst_idx], path_size) > 0) {
+                            worst_idx = i; // 更新最差路径的索引
+                        }
+                    }
+
+                    // 比较新路径 new_path 和最差路径 worst_idx
+                    float cmp = pathcmp(new_path, path_buffers[best_idx][worst_idx], new_dist, path_dists[best_idx][worst_idx], path_size);
+                    if (cmp < 0) { // 如果新路径更优
+                        // 用新路径替换最差路径
+                        copy_array(path_buffers[best_idx][worst_idx], new_path, path_size);
+                        path_dists[best_idx][worst_idx] = new_dist;
+                    }
+                }
+                
+                free(new_path); // 释放临时创建的新路径内存
+            }
+        }
+        
+        // 交换工作集和最佳集缓冲区，进入下一轮迭代
+        work_idx = best_idx; 
+        best_idx = 1 - work_idx;
+        num_work = num_best; // 更新下一轮的工作路径数量
+    }
+    
+    // 循环结束后，路径已经包含所有 n 个城市。现在需要回到起点 0
+    int final_size = n + 1;
+    for (int i = 0; i < num_work; i++) {
+        if (path_buffers[work_idx][i][0] == -1) continue;
+        
+        // 路径的最后一个元素设为起点 0
+        path_buffers[work_idx][i][n] = 0;
+        // 加上最后一个城市到起点 0 的距离
+        path_dists[work_idx][i] += distance(cities[path_buffers[work_idx][i][n - 1]], cities[0]);
+    }
+    
+    // 在最终的 num_work 条完整路径中找到最佳路径
+    int best_idx_final = 0;
+    for (int i = 1; i < num_work; i++) {
+        if (path_buffers[work_idx][i][0] == -1) continue;
+
+        float cmp = pathcmp(path_buffers[work_idx][i], path_buffers[work_idx][best_idx_final], 
+                            path_dists[work_idx][i], path_dists[work_idx][best_idx_final], final_size);
+        if (cmp < 0) { // 如果当前路径更优
+            best_idx_final = i;
+        }
+    }
+    
+    clock_t end = clock();
+    double time_taken = (double)(end - start) / CLOCKS_PER_SEC;
+    
+    // 打印结果，针对 k=2 做特殊命名
+    if (k == 2) {
+        printf("Beam2\n");
+    } else {
+        printf("Beam (k = %d)\n", k);
+    }
+
+    print_tour(path_buffers[work_idx][best_idx_final], n);
+    printf("%.2f\n", path_dists[work_idx][best_idx_final]);
+    printf("%.8fs\n", time_taken);
+    
+    // 释放所有路径缓冲区内存
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < k; j++) {
+            free(path_buffers[i][j]);
+        }
+    }
+}
+
+// ============== 主函数 (Main Function) ==============
+int main() {
+    int n; // 城市数量
+    scanf("%d", &n); // 读取城市数量
+    
+    // 动态分配城市坐标数组内存
+    City *cities = (City *)malloc(n * sizeof(City));
+    
+    // 循环读取每个城市的坐标
+    for (int i = 0; i < n; i++) {
+        // 读取格式为 "(x, y)" 的坐标
+        scanf(" (%f, %f)", &cities[i].x, &cities[i].y);
+    }
+    
+    // 暴力搜索 (Brute Force) 只在城市数量较少时运行 (n >= 2 且 n <= 12)
+    // 因为暴力搜索的时间复杂度是 O(n!)，城市一多就会非常慢
+    if (n >= 2 && n <= 12) {
+        brute_force(n, cities);
+        printf("\n");
+    } else {
+        // 如果城市太多，不运行暴力搜索，而是打印一个默认（无效）结果
+        clock_t start = clock();
+        clock_t end = clock();
+        double time_taken = (double)(end - start) / CLOCKS_PER_SEC;
+        
+        printf("BF\n");
+        // 打印一个简单顺序的路径作为占位符
+        printf("0, 1, ");
+        if (n > 2) {
+             printf("..., ");
+        }
+        printf("%d, 0\n", n - 1);
+        printf("0.00\n");
+        printf("%.8fs\n", time_taken);
+        printf("\n");
+    }
+    
+    // 运行贪心算法 (Greedy)
+    greedy(n, cities);
+    printf("\n");
+    
+    // 运行集束搜索 k=2 (Beam2)
+    if (n >= 2) {
+        beam_search_k(n, 2, cities);
+        printf("\n");
+    }
+    
+    // 运行奖励部分的集束搜索 (Beam Search)
+    if (n > 2) {
+        printf("==== BONUS ====\n\n");
+        
+        // 循环运行 k 从 1 到 n-1 的集束搜索
+        for (int k = 1; k < n; k++) {
+            beam_search_k(n, k, cities);
+            if (k < n - 1) {
+                printf("\n");
+            }
+        }
+    }
+
+    free(cities); // 释放城市坐标数组内存
+    
+    return 0; // 程序成功结束
+}
+
